@@ -1,9 +1,10 @@
 # Publishing to GHCR and Docker Hub
 
-**The [isolated three-pair test](03-replication.md#isolated-publication-on-2026-12-16) passed.**
-All nine temporary tag names matched across registries. Copying used zero measured hourly
-units and verification used 17. The [38-version test](04-validation.md) stalled on Docker Hub
-authentication while resolving BuildKit. Production still publishes directly to Docker Hub.
+**The [isolated 38-version run](04-validation.md#fresh-isolated-full-matrix-on-2026-12-16)
+passed after failed-job reruns.** All 79 temporary names matched the 76 builder digests
+on both registries. All 304 signature and attestation checks passed. The Docker Hub
+account showed no measured quota debit. [Recovery and cross-ref serialization](04-validation.md#recovery-and-concurrency-on-2026-12-16)
+also passed. Production still publishes directly to Docker Hub.
 
 | Phase | Deliverable |
 | --- | --- |
@@ -35,7 +36,7 @@ and 3 together.
 
 ## Where to resume
 
-Follow the [phase 4 checklist](04-validation.md) for the remaining live tests.
+Follow the [phase 4 checklist](04-validation.md) for the remaining production checks.
 [main.yml](../../.github/workflows/main.yml) owns the matrices and
 [build-image.yml](../../.github/workflows/build-image.yml) pins the builder. The
 [CI guide](../ci-workflow.md) covers verification, safe reruns and isolated testing.
