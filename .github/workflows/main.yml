@@ -10,7 +10,6 @@ on:
     types:
       - omz-release
 
-# The workflow only needs repository read access; Docker Hub credentials are supplied separately.
 permissions:
   contents: read
 
@@ -19,42 +18,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Workflow:
-#
-#   trigger (manual / push to main / pull request / Oh My Zsh release)
-#                                |
-#                                v
-#                +---------------------------------+
-#                | prepare                         |
-#                | event -> Zsh and OMZ matrices   |
-#                +---------------------------------+
-#                                |
-#                                v
-#                +---------------------------------+
-#                | zsh                             |
-#                | github-builder bake.yml, one    |
-#                | call per Zsh version, target:zsh|
-#                +---------------------------------+
-#                                |
-#                                v
-#                +---------------------------------+
-#                | omz-latest                      |
-#                | latest OMZ x every Zsh version   |
-#                +---------------------------------+
-#                                |
-#                                v
-#                +---------------------------------+
-#                | omz-versions                     |
-#                | historical OMZ x latest Zsh;     |
-#                | runs after omz-latest, not       |
-#                | alongside it — see that job      |
-#                +---------------------------------+
-#                                |
-#                                v
-#                +---------------------------------+
-#                | update-image-readme              |
-#                | release-only Docker Hub update   |
-#                +---------------------------------+
 jobs:
   # Reusable workflow `with:` inputs cannot read the `env` context, so every shared value that
   # would otherwise live in a workflow-level `env:` block is published as a job output here.
@@ -84,8 +47,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           LATEST_ZSH: "5.9.2"
           LATEST_OMZ: master
-          ZSH_IMAGE: ohmyzsh/zsh
-          OMZ_IMAGE: ohmyzsh/ohmyzsh
+          ZSH_IMAGE: ghcr.io/ohmyzsh/zsh
+          OMZ_IMAGE: ghcr.io/ohmyzsh/ohmyzsh
           DISPATCH_OMZ_TAG: ${{ github.event.client_payload.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -147,6 +110,9 @@ jobs:
               fi
               ;;
             pull_request)
+              # BuildKit matches the linked target by its familiar image name.
+              ZSH_IMAGE=ohmyzsh/zsh
+              OMZ_IMAGE=ohmyzsh/ohmyzsh
               zsh_versions="$pr_zsh"
               omz_versions='[]'
               ;;
@@ -165,161 +131,78 @@ jobs:
             echo "omz_image=$OMZ_IMAGE"
           } >> "$GITHUB_OUTPUT"
 
-  # Build and publish the standalone Zsh images.
-  zsh:
-    name: Zsh
+  # Separate callers keep package write access off same-repository PRs too.
+  validate:
     needs: prepare
-    # An Oh My Zsh release rebuilds nothing below the OMZ layer.
-    if: ${{ needs.prepare.outputs.zsh_versions != '[]' }}
+    if: github.event_name == 'pull_request'
     permissions:
-      contents: read # to fetch the repository content
-      id-token: write # for signing attestations and cache entries with GitHub OIDC
-    strategy:
-      # One failing historical Zsh build should not cancel validation of the other versions.
+      contents: read
+      id-token: write
+    strategy: &versions
       fail-fast: false
-      # Bounds concurrent Docker Hub requests. This paces the burst rate but does not reduce the
-      # total request count, so it does not by itself guarantee staying under a per-account quota
-      # that resets hourly; see the omz-versions job for why it isn't run alongside omz-latest.
       max-parallel: 3
       matrix:
         zsh-version: ${{ fromJSON(needs.prepare.outputs.zsh_versions) }}
-    uses: docker/github-builder/.github/workflows/bake.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
-    with:
-      output: image
-      target: zsh
-      push: ${{ github.event_name != 'pull_request' }}
-      sbom: true
-      cache: true
-      # Shared with omz-latest so its linked Zsh build is a cache hit instead of a recompile.
-      cache-scope: zsh-${{ matrix.zsh-version }}
-      job-name-prefix: zsh ${{ matrix.zsh-version }}
-      vars: |
-        ZSH_VERSION=${{ matrix.zsh-version }}
-      meta-images: ${{ needs.prepare.outputs.zsh_image }}
-      meta-flavor: latest=false
-      meta-tags: |
-        type=raw,value=${{ matrix.zsh-version }}
-        type=raw,value=latest,enable=${{ matrix.zsh-version == needs.prepare.outputs.latest_zsh }}
-    secrets:
-      registry-auths: |
-        - registry: docker.io
-          username: ${{ secrets.DOCKERHUB_USER }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+    uses: ./.github/workflows/build-image.yml
+    with: &pair
+      zsh-version: ${{ matrix.zsh-version }}
+      omz-version: ${{ needs.prepare.outputs.latest_omz }}
+      stable: ${{ matrix.zsh-version == needs.prepare.outputs.latest_zsh }}
+      zsh-image: ${{ needs.prepare.outputs.zsh_image }}
+      omz-image: ${{ needs.prepare.outputs.omz_image }}
 
-  # Build the latest OMZ against every supported Zsh version.
-  omz-latest:
-    name: Oh My Zsh (latest)
-    needs:
-      - prepare
-      - zsh
-    permissions:
+  publish:
+    needs: prepare
+    if: github.event_name != 'pull_request' && needs.prepare.outputs.zsh_versions != '[]'
+    permissions: &publish-permissions
       contents: read
       id-token: write
-    strategy:
-      fail-fast: false
-      max-parallel: 3 # see the zsh job
-      matrix:
-        zsh-version: ${{ fromJSON(needs.prepare.outputs.zsh_versions) }}
-    uses: docker/github-builder/.github/workflows/bake.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
-    with:
-      output: image
-      target: ohmyzsh
-      push: ${{ github.event_name != 'pull_request' }}
-      sbom: true
-      cache: true
-      cache-scope: zsh-${{ matrix.zsh-version }}
-      job-name-prefix: omz ${{ matrix.zsh-version }}
-      # Pull requests publish nothing, so LINK_ZSH resolves the base image from the zsh target
-      # instead of the registry, letting a pull request validate OMZ against its own Zsh build.
-      vars: |
-        OMZ_VERSION=${{ needs.prepare.outputs.latest_omz }}
-        ZSH_VERSION=${{ matrix.zsh-version }}
-        ZSH_BASE_IMAGE=${{ needs.prepare.outputs.zsh_image }}:${{ matrix.zsh-version }}
-        LINK_ZSH=${{ github.event_name == 'pull_request' }}
-      meta-images: ${{ needs.prepare.outputs.omz_image }}
-      meta-flavor: latest=false
-      meta-tags: |
-        type=raw,value=${{ needs.prepare.outputs.latest_omz }}-zsh${{ matrix.zsh-version }}
-        type=raw,value=${{ needs.prepare.outputs.latest_omz }},enable=${{ matrix.zsh-version == needs.prepare.outputs.latest_zsh }}
-        type=raw,value=latest,enable=${{ matrix.zsh-version == needs.prepare.outputs.latest_zsh }}
-    secrets:
-      registry-auths: |
-        - registry: docker.io
-          username: ${{ secrets.DOCKERHUB_USER }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      packages: write
+    strategy: *versions
+    uses: ./.github/workflows/build-image.yml
+    with: *pair
+    secrets: &dockerhub
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
-  # Build every non-latest OMZ tag against the latest supported Zsh image.
+  # Release events skip the pairs. Manual runs finish them before publishing historical tags.
   omz-versions:
-    name: Oh My Zsh (versioned)
-    # Runs after omz-latest rather than alongside it: both jobs push to the same Docker Hub
-    # account, and that account's request quota resets hourly regardless of concurrency, so
-    # overlapping the two jobs only worsens how fast a shared budget is spent.
-    # `zsh` and `omz-latest` are skipped on an Oh My Zsh release, which must not skip this job.
+    needs: [prepare, publish]
     if: >-
-      ${{
-        always() &&
-        needs.prepare.result == 'success' &&
-        needs.prepare.outputs.omz_versions != '[]' &&
-        (needs.zsh.result == 'success' || needs.zsh.result == 'skipped') &&
-        (needs.omz-latest.result == 'success' || needs.omz-latest.result == 'skipped')
-      }}
-    needs:
-      - prepare
-      - zsh
-      - omz-latest
-    permissions:
-      contents: read
-      id-token: write
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      github.event_name != 'pull_request' &&
+      needs.prepare.outputs.omz_versions != '[]' &&
+      (needs.publish.result == 'success' || github.event_name == 'repository_dispatch')
+    permissions: *publish-permissions
+    secrets: *dockerhub
     strategy:
-      # Historical OMZ versions are independent and can be built in parallel.
       fail-fast: false
-      max-parallel: 3 # see the zsh job
+      max-parallel: 3
       matrix:
         omz-version: ${{ fromJSON(needs.prepare.outputs.omz_versions) }}
-    uses: docker/github-builder/.github/workflows/bake.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
+    uses: ./.github/workflows/build-image.yml
     with:
-      output: image
-      target: ohmyzsh
-      push: ${{ github.event_name != 'pull_request' }}
-      sbom: true
-      cache: true
-      cache-scope: omz-${{ matrix.omz-version }}
-      job-name-prefix: omz ${{ matrix.omz-version }}
-      vars: |
-        OMZ_VERSION=${{ matrix.omz-version }}
-        ZSH_VERSION=${{ needs.prepare.outputs.latest_zsh }}
-        ZSH_BASE_IMAGE=${{ needs.prepare.outputs.zsh_image }}:${{ needs.prepare.outputs.latest_zsh }}
-        LINK_ZSH=${{ github.event_name == 'pull_request' }}
-      meta-images: ${{ needs.prepare.outputs.omz_image }}
-      meta-flavor: latest=false
-      meta-tags: |
-        type=raw,value=${{ matrix.omz-version }}-zsh${{ needs.prepare.outputs.latest_zsh }}
-        type=raw,value=${{ matrix.omz-version }}
-    secrets:
-      registry-auths: |
-        - registry: docker.io
-          username: ${{ secrets.DOCKERHUB_USER }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      zsh-version: ${{ needs.prepare.outputs.latest_zsh }}
+      omz-version: ${{ matrix.omz-version }}
+      historical: true
+      zsh-image: ${{ needs.prepare.outputs.zsh_image }}
+      omz-image: ${{ needs.prepare.outputs.omz_image }}
 
   # Update Docker Hub descriptions only after all publishing jobs succeed.
   update-image-readme:
     needs:
       - prepare
-      - zsh
-      - omz-latest
+      - publish
       - omz-versions
     runs-on: ubuntu-latest
-    # PRs never publish Docker Hub images, so they must not update Docker Hub descriptions. Each
-    # event builds a different subset, so any build job may legitimately be skipped.
+    # Only an empty matrix can legitimately skip publication.
     if: >-
-      ${{
-        always() &&
-        github.event_name != 'pull_request' &&
-        needs.prepare.result == 'success' &&
-        (needs.zsh.result == 'success' || needs.zsh.result == 'skipped') &&
-        (needs.omz-latest.result == 'success' || needs.omz-latest.result == 'skipped') &&
-        (needs.omz-versions.result == 'success' || needs.omz-versions.result == 'skipped')
-      }}
+      !cancelled() &&
+      github.event_name != 'pull_request' &&
+      needs.prepare.result == 'success' &&
+      (needs.publish.result == 'success' || needs.prepare.outputs.zsh_versions == '[]') &&
+      (needs.omz-versions.result == 'success' || needs.prepare.outputs.omz_versions == '[]')
     steps:
       # Keep network access auditable for the Docker Hub API call made by the script.
       - name: Harden the runner (Audit all outbound calls)
@@ -336,6 +219,7 @@ jobs:
           DH_USERNAME: ${{ secrets.DOCKERHUB_USER }}
           DH_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
+          set -euo pipefail
           for image in */Dockerfile; do
             image="$(basename "$(dirname "$image")")"
 

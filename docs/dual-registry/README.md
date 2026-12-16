@@ -1,8 +1,9 @@
 # Publishing to GHCR and Docker Hub
 
-**[Phase 1](01-proof-of-concept.md) complete.** Recursive `regctl` copies preserved the signed
-attestations and used zero measured hourly units. Prepare phases 2 and 3 together. Production
-still publishes directly to Docker Hub.
+**Phases 2 and 3 are implemented locally.** [Phase 1](01-proof-of-concept.md) measured
+zero hourly units for recursive copies and confirmed that signatures survived. The new
+workflow still needs a representative Actions run and [full validation](04-validation.md)
+before rollout. Production still publishes directly to Docker Hub.
 
 | Phase | Deliverable |
 | --- | --- |

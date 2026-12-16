@@ -1,0 +1,133 @@
+name: Build one Zsh and Oh My Zsh pair
+on:
+  workflow_call:
+    # PR callers omit both secrets.
+    secrets:
+      DOCKERHUB_USER:
+        required: false
+      DOCKERHUB_TOKEN:
+        required: false
+    inputs:
+      zsh-version:
+        type: string
+        required: true
+      omz-version:
+        type: string
+        required: true
+      zsh-image:
+        type: string
+        required: true
+      omz-image:
+        type: string
+        required: true
+      stable:
+        type: boolean
+        default: false
+      historical:
+        type: boolean
+        default: false
+
+# Keep needs.<job>.outputs.digest local to this version for the base and registry copies.
+jobs:
+  zsh:
+    if: ${{ !inputs.historical }}
+    uses: docker/github-builder/.github/workflows/bake.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
+    with:
+      output: image
+      target: zsh
+      push: ${{ github.event_name != 'pull_request' }}
+      sbom: true
+      cache: true
+      cache-scope: zsh-${{ inputs.zsh-version }}
+      job-name-prefix: zsh ${{ inputs.zsh-version }}
+      vars: |
+        ZSH_VERSION=${{ inputs.zsh-version }}
+      meta-images: ${{ inputs.zsh-image }}
+      meta-flavor: latest=false
+      meta-tags: |
+        type=raw,value=${{ inputs.zsh-version }}
+        type=raw,value=latest,enable=${{ inputs.stable }}
+    secrets: &ghcr
+      registry-auths: >-
+        ${{ github.event_name != 'pull_request' &&
+            format('[{{"registry":"ghcr.io","username":{0},"password":{1}}}]',
+              toJSON(github.actor), toJSON(secrets.GITHUB_TOKEN)) || '' }}
+
+  # The matching OMZ build can start while this copy runs.
+  copy-zsh:
+    needs: zsh
+    if: github.event_name != 'pull_request' && needs.zsh.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      IMAGE: ${{ inputs.zsh-image }}
+      DIGEST: ${{ needs.zsh.outputs.digest }}
+      METADATA: ${{ needs.zsh.outputs.meta-json }}
+      EXPECTED_TAGS: ${{ inputs.stable && 2 || 1 }}
+    steps: &replicate
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install regctl v0.12.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/regclient/regclient/releases/download/v0.12.0/regctl-linux-amd64 -o regctl
+          echo '5d29de7d03b04b50e03d7504bf57430d0d0cb434ffa126989b09960f1b0180e4  regctl' | sha256sum -c
+          chmod +x regctl
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Log in to Docker Hub
+        env:
+          DH_USERNAME: ${{ secrets.DOCKERHUB_USER }}
+          DH_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DH_PASSWORD:?}" | docker login --username "${DH_USERNAME:?}" --password-stdin
+      - name: Copy signed index and aliases to Docker Hub
+        run: bash .github/scripts/replicate-image.sh
+
+  omz:
+    needs: zsh
+    if: >-
+      !cancelled() && (inputs.historical || needs.zsh.result == 'success')
+    uses: docker/github-builder/.github/workflows/bake.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
+    with:
+      output: image
+      target: ohmyzsh
+      push: ${{ github.event_name != 'pull_request' }}
+      sbom: true
+      cache: true
+      cache-scope: ${{ inputs.historical && format('omz-{0}', inputs.omz-version) || format('zsh-{0}', inputs.zsh-version) }}
+      job-name-prefix: omz ${{ inputs.omz-version }} zsh ${{ inputs.zsh-version }}
+      # PRs link the familiar context key. Historical tags reuse the published stable Zsh.
+      vars: |
+        OMZ_VERSION=${{ inputs.omz-version }}
+        ZSH_VERSION=${{ inputs.zsh-version }}
+        ZSH_BASE_IMAGE=${{ inputs.zsh-image }}${{ (github.event_name == 'pull_request' || inputs.historical) && format(':{0}', inputs.zsh-version) || format('@{0}', needs.zsh.outputs.digest) }}
+        LINK_ZSH=${{ github.event_name == 'pull_request' }}
+      meta-images: ${{ inputs.omz-image }}
+      meta-flavor: latest=false
+      meta-tags: |
+        type=raw,value=${{ inputs.omz-version }}-zsh${{ inputs.zsh-version }}
+        type=raw,value=${{ inputs.omz-version }},enable=${{ inputs.historical || inputs.stable }}
+        type=raw,value=latest,enable=${{ inputs.stable }}
+    secrets: *ghcr
+
+  copy-omz:
+    needs: omz
+    # Historical builds have a skipped Zsh ancestor.
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.omz.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      IMAGE: ${{ inputs.omz-image }}
+      DIGEST: ${{ needs.omz.outputs.digest }}
+      METADATA: ${{ needs.omz.outputs.meta-json }}
+      EXPECTED_TAGS: ${{ inputs.stable && 3 || inputs.historical && 2 || 1 }}
+    steps: *replicate
