@@ -53,5 +53,31 @@ recursively and writes any aliases from the digest-checked GHCR index bytes.
 - Simulated missing or invalid tags, missing and mismatched digests, failed recursive
   copies and failed alias writes all produced a nonzero exit status.
 
-**Live evidence pending.** Record the representative Actions run, per-version timing,
-Docker Hub digests and signature checks here. The local test made no registry writes.
+## Isolated publication on 2026-12-16
+
+[Run 49890944177](https://github.com/ohmyzsh/docker/actions/runs/49890944177) used
+[3ea04a4](https://github.com/ohmyzsh/docker/commit/3ea04a4fcf389adf0fecc162c45e892a788f3491)
+on `cs-dual-registry-test`. The manual workflow prefixed all tags with `test-49890944177-`
+and omitted README updates. The copy script was unchanged. A wrapper counted requests
+and sampled the Docker Hub account quota before and after each copy.
+
+GitHub job timestamps show the elapsed seconds from each GHCR finalize job finishing
+to its Docker Hub copy job starting. OMZ preparation also started within four seconds
+of the corresponding Zsh build finishing, while the Zsh copy was running.
+
+| Zsh version | Zsh copy delay | OMZ copy delay | Zsh index prefix | OMZ index prefix |
+| --- | ---: | ---: | --- | --- |
+| master | 4 s | 4 s | `c575f7c9f309` | `6fb760adcc30` |
+| 5.9.2 | 3 s | 3 s | `bad30b69ad6d` | `fd0bab428578` |
+| 4.3.11 | 3 s | 4 s | `92b68d83c799` | `ce2ef1e2ac4a` |
+
+The [verification job](https://github.com/ohmyzsh/docker/actions/runs/49890944177/job/153755753225)
+confirmed byte-identical indexes on both registries for all nine names, including the
+three stable aliases. All 24 Cosign checks passed. Each platform's SPDX and SLSA statements
+named the expected subject, and signature referrer and blob digests matched across registries.
+
+The six recursive copies made 324 Docker Hub registry and token requests. Alias writes
+added nine. The hourly account counter stayed at 200 of 200 throughout publication.
+Verification made 303 requests and left 183 units. Counts exclude quota probes, Docker
+login, CDN redirects and GHCR traffic. The run succeeded on the first attempt, so live
+failure recovery and the full matrix remain untested.

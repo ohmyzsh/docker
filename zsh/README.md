@@ -2,19 +2,36 @@
 
 ![Docker Image Size (latest semver)](https://img.shields.io/docker/image-size/ohmyzsh/zsh?sort=semver) ![Docker Pulls](https://img.shields.io/docker/pulls/ohmyzsh/zsh)
 
-This image contains a Zsh distribution compiled from the
-[`zsh-users/zsh`](https://github.com/zsh-users/zsh) repository, with a Zsh version
-dependent on the tag of the image.
+This Debian image contains [Zsh](https://github.com/zsh-users/zsh) compiled from source.
+It includes the manual pages and tools to read them. For a shell with Oh My Zsh installed,
+use [ohmyzsh/ohmyzsh](https://hub.docker.com/r/ohmyzsh/ohmyzsh).
 
-The image does not include Oh My Zsh. It includes the packages required to read
-the installed Zsh documentation with commands such as `man zshall`.
+## Run Zsh
 
-Example:
+```sh
+docker run --rm ohmyzsh/zsh:5.9.2 zsh --version
+docker run --rm -it ohmyzsh/zsh:latest
+```
 
-- `ohmyzsh/zsh:5.8`: contains a Zsh distribution with version 5.8. Similarly,
-  `ohmyzsh/zsh:4.3.10` contains Zsh 4.3.10, the oldest Zsh version published as a
-  Docker image.
-- `ohmyzsh/zsh:latest`: contains the latest stable Zsh version.
-- `ohmyzsh/zsh:master`: contains the latest master version of Zsh.
+Inside the shell, run `man zshall` to read the Zsh manual.
 
-Look at the published tags of the image to see which Zsh versions are available.
+| Tag | Zsh version |
+| --- | --- |
+| `latest` | Stable release selected by the maintainers |
+| `master` | Upstream development branch at build time |
+| `5.9.2`, `5.8`, `4.3.10` | Specific releases, back to 4.3.10 |
+
+## Pull from either registry
+
+Browse tags on [Docker Hub](https://hub.docker.com/r/ohmyzsh/zsh/tags) or
+[GitHub Container Registry](https://github.com/ohmyzsh/docker/pkgs/container/zsh).
+Both support anonymous pulls for Linux amd64 and arm64.
+
+```sh
+docker pull ohmyzsh/zsh:5.9.2
+docker pull ghcr.io/ohmyzsh/zsh:5.9.2
+```
+
+After publication completes, the same tag on both registries has the same multi-platform
+index digest. Version tags can be rebuilt with a newer Debian base. Pin the digest for
+a reproducible image. See [how to verify signatures and attestations](https://github.com/ohmyzsh/docker/blob/main/docs/ci-workflow.md#verify-a-published-image).

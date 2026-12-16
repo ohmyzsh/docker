@@ -21,9 +21,9 @@ Docker Hub replication together before rollout.
 - [x] Retain the current event matrices, fork guard, concurrency controls and ordering of
       historical OMZ builds. SHA-pin any new external actions with version comments.
 
-**Exit criterion** — The three representative
-version pairs build with matching base images and current aliases. PR validation still works
-without registry write access. Record the test run and package links below.
+**Exit criterion met for the representative run.** All three pairs used matching bases.
+The stable aliases matched their indexes under temporary names. PR validation passed
+without registry write access.
 
 ## Evidence on 2026-12-16
 
@@ -41,5 +41,9 @@ without registry write access. Record the test run and package links below.
 - Both workflows passed `actionlint`. Local matrix checks covered all four triggers with a
   simulated upstream tag list. Bake resolved linked PR bases and GHCR digest references for
   `master`, `5.9.2` and `4.3.11`, plus the stable GHCR tag for historical builds.
-- A run of the new workflow is pending. Check the three pairs, stable aliases and PR permissions
-  before sign-off. The phase 1 run used temporary tags and a different workflow.
+- [PR #38 validation](https://github.com/ohmyzsh/docker/actions/runs/49890212907) passed at
+  `6dc8d22`. All three pairs built, with 31 successful jobs and nine skipped jobs covering
+  publication, copies and README updates.
+- The [isolated publishing run](https://github.com/ohmyzsh/docker/actions/runs/49890944177)
+  built both architectures for each pair. The six OMZ platform logs referenced their matching
+  GHCR Zsh index by digest. See [replication evidence](03-replication.md) for timings.

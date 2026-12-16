@@ -1,9 +1,9 @@
 # Publishing to GHCR and Docker Hub
 
-**Phases 2 and 3 are implemented locally.** [Phase 1](01-proof-of-concept.md) measured
-zero hourly units for recursive copies and confirmed that signatures survived. The new
-workflow still needs a representative Actions run and [full validation](04-validation.md)
-before rollout. Production still publishes directly to Docker Hub.
+**The [isolated three-pair test](03-replication.md#isolated-publication-on-2026-12-16) passed.**
+All nine temporary tag names matched across registries. Copying used zero measured hourly
+units and verification used 17. The [38-version test](04-validation.md) stalled on Docker Hub
+authentication while resolving BuildKit. Production still publishes directly to Docker Hub.
 
 | Phase | Deliverable |
 | --- | --- |
@@ -35,8 +35,9 @@ and 3 together.
 
 ## Where to resume
 
-Read [AGENTS.md](../../AGENTS.md) and [the CI guide](../ci-workflow.md) before touching CI.
-Check [the workflow](../../.github/workflows/main.yml) for the actual builder pin and matrices.
-The phase 1 experiment uses the v1.21.0 pin from main at `dfb8825`.
-The [Bake definition](../../docker-bake.hcl) already accepts a configurable Zsh base.
-No Dockerfile or Bake changes are expected.
+Follow the [phase 4 checklist](04-validation.md) for the remaining live tests.
+[main.yml](../../.github/workflows/main.yml) owns the matrices and
+[build-image.yml](../../.github/workflows/build-image.yml) pins the builder. The
+[CI guide](../ci-workflow.md) covers verification, safe reruns and isolated testing.
+The temporary workflows omit Docker Hub description updates. Verify those updates
+after the first production run.

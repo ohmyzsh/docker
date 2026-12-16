@@ -1,266 +1,227 @@
-# CI workflow
+# Building and publishing the images
 
-How [`.github/workflows/main.yml`](../.github/workflows/main.yml) builds and publishes the
-`ohmyzsh/zsh` and `ohmyzsh/ohmyzsh` images.
+[main.yml](../.github/workflows/main.yml) chooses versions and starts one
+[build-image.yml](../.github/workflows/build-image.yml) invocation per pair. Docker's
+[pinned builder](https://github.com/docker/github-builder/blob/484676bccc2a2e573625b1b506d935e1224ee334/.github/workflows/bake.yml)
+(v1.21.0) builds and signs each image on GitHub Container Registry (GHCR). A separate job
+copies the finished index to Docker Hub. Both registries serve public Linux amd64 and arm64
+images. See the [validation record](dual-registry/README.md) for rollout status.
 
-## Overview
+**Manual dispatch publishes production tags**, even when a maintainer selects a different
+branch. Use a pull request for build validation. For an isolated publication test, follow the
+[temporary tag procedure](#test-publication-without-changing-production-tags).
 
-Image builds are delegated to [`docker/github-builder`][github-builder], a Docker-maintained
-reusable workflow. This repository owns *when* and *what* to build; the reusable workflow owns
-*how*. Build definitions live in [`docker-bake.hcl`](../docker-bake.hcl).
+## Events and versions
 
-The workflow is pinned to `bake.yml@484676bccc2a2e573625b1b506d935e1224ee334` (v1.21.0).
+| Event | Zsh and Oh My Zsh (OMZ) pairs | Additional OMZ builds | Publication |
+| --- | --- | --- | --- |
+| Pull request | `master`, `5.9.2`, `4.3.11` | None | None |
+| Push to `main` | All 38 | None | Both registries |
+| Manual dispatch | All 38 | All upstream tags except `master` | Both registries |
+| `repository_dispatch` with `omz-release` | None | Released tag on stable Zsh | Both registries |
 
-## Triggers and scope
+`prepare` runs only in `ohmyzsh/docker`. A PR from a fork runs in the upstream repository.
+The job exports JSON matrices (`zsh_versions`, `omz_versions`), release selections
+(`latest_zsh`, `latest_omz`) and image names (`zsh_image`, `omz_image`). Reusable workflow
+inputs can read these outputs through `needs`. They cannot read workflow-level `env`.
 
-Each build call expands into five GitHub jobs, of which only two build anything. The other three
-(`registry-identities`, `prepare`, `finalize`) are fixed scaffolding that `bake.yml` spends per
-call, and `prepare` alone takes about as long as a build. That overhead cannot be amortised: the
-reusable workflow builds exactly one target and fans out only over platforms, so N versions always
-cost N calls. Scope is therefore managed by limiting how many versions each event builds.
+Every merge to `main`, including a documentation change, triggers a full rebuild.
+[Dependabot](../.github/dependabot.yml) checks the two Debian digest pins in
+[zsh/Dockerfile](../zsh/Dockerfile) weekly. A base change affects every Zsh version.
+There is no scheduled build. APT updates between Debian snapshots wait for another build.
+PRs include 4.3.11 to exercise the patch and static PCRE backport paths.
 
-| Trigger | Zsh versions built | Historical OMZ versions | Pushes to Docker Hub | Approx. jobs |
-| --- | --- | --- | --- | --- |
-| `workflow_dispatch` | all 38 | all upstream tags | yes | ~380 |
-| `push` to `main` | all 38 | none | yes | ~380 |
-| `pull_request` | `master`, `5.9.2`, `4.3.11` | none | no | ~30 |
-| `repository_dispatch` (`omz-release`) | none | the released tag | yes | ~5 |
+### Release dispatch
 
-There is no scheduled run. Rebuilds are driven by the two things that actually invalidate an
-image:
-
-- **The Debian base image.** Both `FROM` lines in [`zsh/Dockerfile`](../zsh/Dockerfile) pin
-  `debian:trixie-slim` by digest, and `docker` is enabled in
-  [`dependabot.yml`](../.github/dependabot.yml) for `/zsh`. Dependabot opens a pull request when
-  the digest moves; merging it is a push to `main`, which rebuilds all 38 versions. A `push` must
-  build the full matrix for exactly this reason — a base-image bump invalidates every version, not
-  just the newest.
-- **An Oh My Zsh release.** `repository_dispatch` with type `omz-release`, sent from
-  `ohmyzsh/ohmyzsh`, builds the newly released tag against the latest Zsh. The Zsh layer beneath it
-  is untouched, so the `zsh` and `omz-latest` jobs are skipped.
-
-Debian republishes `trixie-slim` roughly every three weeks (measured over the last year: ~19 days
-mean, never more than 22), so a weekly Dependabot check never misses a snapshot, and the result is
-about 17–20 full rebuilds a year instead of 52 partial ones. Dependabot applies a default 3-day
-cooldown before proposing a new digest.
-
-Tradeoffs:
-
-- Nothing rebuilds between snapshots, so an APT security update published inside a snapshot window
-  is not picked up until the next Debian snapshot or a manual `workflow_dispatch`.
-- Every merge to `main` now costs a full rebuild, including documentation-only merges. That is the
-  price of not having to decide, per commit, whether a change affects all versions.
-
-### Sending the release event
-
-Dependabot has no equivalent for upstream Git tags, so `ohmyzsh/ohmyzsh` has to send the event. Add
-a workflow there that fires on `release: published`:
+An upstream release workflow in `ohmyzsh/ohmyzsh` can send this step on `release: published`.
+Its dispatch token needs `contents: write` on `ohmyzsh/docker`.
 
 ```yaml
-- run: |
-    gh api repos/ohmyzsh/docker/dispatches \
-      --field event_type=omz-release \
-      --field 'client_payload[tag]=${{ github.event.release.tag_name }}'
+- name: Publish the released OMZ tag
   env:
     GH_TOKEN: ${{ secrets.OHMYZSH_DOCKER_DISPATCH_TOKEN }}
+    RELEASE_TAG: ${{ github.event.release.tag_name }}
+  run: |
+    set -euo pipefail
+    gh api repos/ohmyzsh/docker/dispatches \
+      --field event_type=omz-release \
+      --field "client_payload[tag]=$RELEASE_TAG"
 ```
 
-The token needs `contents: write` on `ohmyzsh/docker`. A payload without a `tag` falls back to
-rebuilding every upstream tag.
+Omitting the tag requests all upstream tags except `master`. The current upstream tag list
+is empty, so this normally skips `omz-versions`. A supplied tag selects that release directly.
+Before enabling upstream releases, reserve `latest`, `master` and the combined tag names.
+Check that different release names cannot normalize to the same Docker tag. The current
+workflow checks tag uniqueness only within each copy job.
 
-**`ohmyzsh/ohmyzsh` currently has no git tags**, so this path is dormant until releases resume —
-the same reason `omz-versions` always skips today.
+## Job dependencies
 
-The workflow does not run in forks: the `prepare` job carries
-`if: github.repository == 'ohmyzsh/docker'`, and every other job depends on it. Comment that line
-out to exercise the workflow in a fork. Pull requests *from* forks against this repository still
-run, because they execute in this repository's context.
+For each version in `publish`, the builder and copy jobs run in this order.
 
-## Job graph
-
-```
-prepare ──> zsh ──> omz-latest ──> omz-versions ──> update-image-readme
+```text
+zsh (GHCR) ──┬──> copy-zsh (Docker Hub)
+             └──> omz (GHCR) ──> copy-omz (Docker Hub)
 ```
 
-`omz-versions` runs strictly after `omz-latest` rather than alongside it — see the Docker Hub
-429 entry in Known quirks for why.
+Each OMZ build uses `ghcr.io/ohmyzsh/zsh@<index-digest>` from its own Zsh job. Keeping the
+digest inside the invocation prevents another matrix entry from overwriting it. The OMZ
+build can start as soon as Zsh finishes, even if its Docker Hub copy is still running.
 
-| Job | Purpose |
+- `validate` uses the same pair workflow with pushes disabled. Both copy jobs skip. Bake
+  links the OMZ base to the local Zsh target using `LINK_ZSH=true` and `ohmyzsh/zsh:<version>`.
+  A `docker.io/` prefix breaks named context matching and silently causes a registry pull.
+- `publish` and `validate` each allow three pairs at once. A failed version leaves the
+  other entries running. Each PR has its own concurrency group and a newer commit cancels
+  the previous run. All publication events share one group across refs so their writes
+  cannot interleave. A newer pending run can replace an older pending run. Check the
+  Actions history if several release events arrive together.
+- `omz-versions` runs at most three historical tags at once after successful publication
+  of all pairs. Release events skip the pairs. Historical builds skip Zsh and use
+  `ghcr.io/ohmyzsh/zsh:5.9.2`, the selected stable Zsh release.
+- `update-image-readme` runs after the required publication matrices succeed. Empty matrices
+  can skip. PRs and failed copies block this job. It discovers `*/Dockerfile` and uploads
+  each sibling README to Docker Hub with [this script](../.github/scripts/update-image-readme.js).
+
+### Bake and signing
+
+[Docker Bake](../docker-bake.hcl) reads `ZSH_VERSION`, `OMZ_VERSION`, `ZSH_BASE_IMAGE`,
+`LINK_ZSH` and `PLATFORMS`. Each builder call selects one target from the Git context at
+the workflow revision. A target can reference another through a named `target:` context.
+Builds run on native runners for each platform. The builder assembles the multi-platform
+index and signs the platform attestation manifests with Cosign and GitHub OIDC.
+
+The Zsh and paired OMZ calls share the signed cache scope `zsh-<version>` so a PR can reuse
+the linked Zsh build. Historical OMZ uses `omz-<version>`. On PRs the builder skips image
+signing and publication.
+
+## Tags and replication
+
+| Docker Hub | GHCR | Tag per build | Additional tags |
+| --- | --- | --- | --- |
+| `ohmyzsh/zsh` | `ghcr.io/ohmyzsh/zsh` | `<zsh-version>` | `latest` for stable Zsh |
+| `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `master-zsh<zsh-version>` | `master` and `latest` for stable Zsh |
+| `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `<release>-zsh<stable-version>` | `<release>` for historical builds |
+
+With no historical releases, expect 76 indexes and 79 tag names per registry. On OMZ,
+`master` uses stable Zsh. Use `master-zshmaster` for both development branches.
+Legacy Docker Hub tags in `<zsh>-<omz>` order are frozen.
+
+Only `meta-images` and `meta-tags` control tags. The builder clears Bake tags and we
+disable automatic aliases with `meta-flavor: latest=false`. Each copy job installs
+checksum-verified regctl v0.12.0 and passes the builder's `digest` and `meta-json` outputs
+to [replicate-image.sh](../.github/scripts/replicate-image.sh). The script checks the
+repository, digest and expected number of distinct tags. It copies the first tag by
+digest with `regctl image copy --referrers --digest-tags`. This includes the platform
+manifests, SBOMs, provenance and signature referrers. It writes any aliases with
+`regctl manifest put` using the original GHCR index bytes after checking their SHA-256.
+
+Publication is not atomic. A tag can appear on GHCR before Docker Hub, and a failed
+alias write can leave some tags updated. Check both registries after recovery.
+
+## Permissions and credentials
+
+| Job | Access |
 | --- | --- |
-| `prepare` | Resolves the event-dependent build matrices and shared constants |
-| `zsh` | Builds and publishes `ohmyzsh/zsh`, one reusable-workflow call per version |
-| `omz-latest` | Builds latest Oh My Zsh against every Zsh version |
-| `omz-versions` | Builds each historical OMZ tag against the latest Zsh |
-| `update-image-readme` | Pushes image `README.md` files to Docker Hub as repository descriptions |
+| `prepare` | Repository read access and the built-in token for public tag discovery |
+| `validate` | `contents: read`, `id-token: write` for signed cache, no registry credentials |
+| Publishing builders | Same permissions plus `packages: write`. GHCR login uses `github.actor` and `GITHUB_TOKEN` |
+| Copy jobs | `contents: read`, public GHCR reads, Docker Hub login with `DOCKERHUB_USER` and `DOCKERHUB_TOKEN` |
+| README job | Repository read access and the same Docker Hub secrets for the description API |
 
-Jobs whose matrix resolves to `[]` are skipped, so which of these run depends on the event.
+Keep both GHCR packages public and linked to `ohmyzsh/docker`. Give this repository
+**Write** under Manage Actions access for each package. The caller passes the two Docker
+Hub secrets explicitly to the publishing wrapper. Only copy steps use them there.
+`harden-runner` audits preparation, copy and README jobs. The caller cannot inject
+steps into Docker's builder.
 
-### `prepare`
+## Verify a published image
 
-Reusable-workflow `with:` inputs cannot read the `env` context, so values that would normally sit
-in a workflow-level `env:` block are published as job outputs instead:
+Use Bash, jq, regctl v0.12.0 and Cosign v3.1.6. This example compares index bytes and
+checks the builder identity for the two attestation manifests on each registry.
+Change `image` to `ohmyzsh/ohmyzsh:master-zsh5.9.2` to check the paired OMZ image.
+Use the builder SHA from the run that produced the image.
 
-| Output | Example |
-| --- | --- |
-| `zsh_versions` | `["master","5.9.2","4.3.11"]` (JSON, event-dependent) |
-| `omz_versions` | `[]` |
-| `latest_zsh` | `5.9.2` |
-| `latest_omz` | `master` |
-| `zsh_image` | `ohmyzsh/zsh` |
-| `omz_image` | `ohmyzsh/ohmyzsh` |
-
-The Zsh version list is inline in this job's script. Adding a version there is all that is needed
-to start publishing it.
-
-`omz_versions` comes from the upstream tag list, except on `repository_dispatch`, where it is just
-the released tag from `client_payload.tag`. **`ohmyzsh/ohmyzsh` currently has no git tags**, so on
-every other event this is `[]` and `omz-versions` always skips — the job exists for when tags
-reappear.
-
-When `zsh_versions` is `[]` the `zsh` and `omz-latest` jobs skip, so `omz-versions` and
-`update-image-readme` treat a skipped upstream job as success.
-
-## Bake targets
-
-[`docker-bake.hcl`](../docker-bake.hcl) defines two targets driven by five variables, which the
-workflow passes through the `vars:` input (github-builder exposes them as environment variables,
-which HCL `variable` blocks read).
-
-| Variable | Purpose |
-| --- | --- |
-| `ZSH_VERSION` | Git ref to build; `master` or `zsh-<version>` |
-| `OMZ_VERSION` | Oh My Zsh branch or tag |
-| `ZSH_BASE_IMAGE` | Base image ref for the `ohmyzsh` target |
-| `LINK_ZSH` | `true` resolves `ZSH_BASE_IMAGE` from the `zsh` target instead of the registry |
-| `PLATFORMS` | Defaults to `linux/amd64,linux/arm64` |
-
-`LINK_ZSH` is the mechanism that lets pull requests validate Oh My Zsh against the Zsh built in
-that same pull request:
-
-```hcl
-contexts = LINK_ZSH == "true" ? { (ZSH_BASE_IMAGE) = "target:zsh" } : {}
+```bash
+set -euo pipefail
+image=ohmyzsh/zsh:5.9.2
+builder=https://github.com/docker/github-builder/.github/workflows/bake.yml@484676bccc2a2e573625b1b506d935e1224ee334
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+regctl manifest get "ghcr.io/$image" --format raw-body > "$tmp/ghcr"
+regctl manifest get "$image" --format raw-body > "$tmp/hub"
+cmp "$tmp/ghcr" "$tmp/hub"
+sha256sum "$tmp/ghcr"
+jq -e '
+  [.manifests[].platform | select(.os == "linux") | .architecture] |
+  sort == ["amd64","arm64"]
+' "$tmp/ghcr"
+jq -er '
+  [.manifests[] | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest")] |
+  if length == 2 then .[].digest else error("Expected two attestations") end
+' "$tmp/ghcr" > "$tmp/attestations"
+for repo in "${image%:*}" "ghcr.io/${image%:*}"; do
+  while read -r digest; do
+    cosign verify --experimental-oci11 --certificate-identity "$builder" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      "$repo@$digest"
+  done < "$tmp/attestations"
+done
 ```
 
-It is `true` only on `pull_request`. On publishing events the base image is pulled from Docker Hub,
-where the `zsh` job has already pushed it.
+Compare the printed hash to the builder's index digest. To inspect the statements, read
+each attestation manifest with `regctl manifest get "$repo@$digest" --format raw-body`.
+Fetch each layer with `regctl blob get "$repo" "$layer_digest"`. Check that the SPDX
+and SLSA statements name the platform digest in `vnd.docker.reference.digest`.
+The [isolated validation](dual-registry/03-replication.md) exercised these checks.
+Use anonymous reads for bulk verification to keep audit traffic off the publishing account.
 
-`ZSH_BASE_IMAGE` must be in *familiar* form (`ohmyzsh/zsh:5.9.2`, never
-`docker.io/ohmyzsh/zsh:5.9.2`). BuildKit normalises a `FROM` reference before matching it against
-named context keys, so a fully qualified key silently fails to match and the build falls through to
-a registry pull — which cannot work on a pull request, because nothing has been pushed.
+## Recover a failed run
 
-`bake.yml` permits exactly one target per call, plus any target reachable through a
-`target:`-valued named context — which is why there is no `group "default"` in the bake file.
+1. Open the first failed job. A 401 or 429 from `auth.docker.io/token` during **Check
+   dependencies signatures** can occur before any registry login. Check [GitHub
+   Status](https://www.githubstatus.com/) and [Docker Status](https://www.dockerstatus.com/).
+   A failure here can affect public BuildKit resolution even when the copy account has
+   quota remaining. See the [full-matrix attempt](dual-registry/04-validation.md).
+2. For a failed copy, check the GHCR digest and tag list against the builder outputs.
+   For a Docker Hub 429, inspect `docker-ratelimit-source`, the limit window and remaining
+   units. The bot's observed hourly allowance is distinct from IP-based throttling.
+   HTTP request counts alone do not measure quota usage.
+3. Check that no later publication has superseded these tags. A rerun of an old workflow
+   can rebuild older source. On reruns the copy script checks every GHCR tag against
+   the recorded index digest before writing to Docker Hub. A missing or changed tag
+   stops the copy. Use the latest run for those tags if a newer publication exists.
+   For the current publication use **Re-run failed jobs** in Actions or
+   `gh run rerun RUN_ID --failed -R ohmyzsh/docker`. A fresh manual dispatch starts the
+   full production matrix.
+4. Verify the affected indexes, aliases and Docker Hub descriptions after the run finishes.
+   Do not add polling, automatic retries or quota probes to production.
 
-## Tagging
-
-Tags come entirely from `meta-images` + `meta-tags`; `bake.yml` clears any `tags` set in the bake
-file. `meta-flavor: latest=false` disables the automatic `latest` behaviour so the aliases below
-are explicit.
-
-`ohmyzsh/zsh`:
-
-| Tag | Condition |
-| --- | --- |
-| `<zsh-version>` | always |
-| `latest` | `zsh-version == 5.9.2` |
-
-`ohmyzsh/ohmyzsh`:
-
-| Tag | Condition | Job |
-| --- | --- | --- |
-| `<omz-version>-zsh<zsh-version>` | always | both |
-| `master` | `zsh-version == 5.9.2` | `omz-latest` |
-| `latest` | `zsh-version == 5.9.2` | `omz-latest` |
-| `<omz-version>` | always | `omz-versions` |
-
-Every tag is a multi-arch manifest list. Per-platform images are pushed by digest, then
-github-builder's `finalize` job assembles one index per tag with `imagetools create`. On pull
-requests `push` is `false`, so tags are computed and logged but nothing is published.
-
-## What github-builder handles
-
-- **Source**: builds from a Git context at the current commit, not a checkout. The calling workflow
-  runs no `actions/checkout` for build jobs.
-- **Platforms**: `distribute` defaults to true — one runner per platform, then a merge job.
-- **Attestations**: SLSA provenance (`mode=max` for public repos) and SBOM.
-- **Signing**: Cosign, keyless via GitHub OIDC. `sign: auto` means signing happens only when
-  pushing, so pull requests never sign.
-- **Cache**: GitHub Actions cache, signed and verified when OIDC is available. `zsh` and
-  `omz-latest` intentionally share `cache-scope: zsh-<version>` so a linked Zsh build on a pull
-  request is a cache hit rather than a recompile.
-
-## Required secrets
-
-| Secret | Used for |
-| --- | --- |
-| `DOCKERHUB_USER` | `registry-auths` for pushing, and the Docker Hub API for READMEs |
-| `DOCKERHUB_TOKEN` | as above |
-
-Absent secrets degrade gracefully: `registry-auths` is empty, the login step is skipped, and
-`push` is already `false` on pull requests.
-
-## Reproducing locally
+## Local checks and maintenance
 
 ```sh
-# Print the resolved definition
+actionlint .github/workflows/*.yml
+bash -n .github/scripts/replicate-image.sh
 docker buildx bake --print zsh
 docker buildx bake --print ohmyzsh
-
-# Build a specific Zsh version
-ZSH_VERSION=5.9.2 docker buildx bake zsh
-
-# Build Oh My Zsh against a locally built Zsh, as pull requests do
 LINK_ZSH=true ZSH_VERSION=5.9.2 ZSH_BASE_IMAGE=ohmyzsh/zsh:5.9.2 \
-  docker buildx bake ohmyzsh
-
-# Lint the workflow
-docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest .github/workflows/main.yml
+  docker buildx bake --print ohmyzsh
+ZSH_VERSION=5.9.2 docker buildx bake zsh
 ```
 
-## Common changes
+- **New Zsh release** — Add it to `all_zsh` in `prepare`. Update `LATEST_ZSH` for a new
+  stable version and refresh the examples. The next push to `main` publishes it.
+- **New Debian base** — Update both pinned `FROM` lines together. Dependabot needs a
+  digest to detect changes to the rolling `trixie-slim` tag.
+- **New image** — Add its Dockerfile, README, Bake target, build and copy jobs. Update
+  the replication allowlist and grant Actions access to the public GHCR package.
+- **Builder upgrade** — Update both SHA pins and version comments in `build-image.yml`.
+  Update the verification identity and confirm the new builder's outputs and signatures.
 
-**Add a Zsh version** — add it to the `all_zsh` list in the `prepare` job. If it becomes the newest
-stable release, also update `LATEST_ZSH` in that job's `env:` block. It is published on the next
-push to `main`; run `workflow_dispatch` if you want it published immediately.
+### Test publication without changing production tags
 
-**Change the Debian base** — edit both `FROM` lines in `zsh/Dockerfile` together, keeping the
-digest pin. Dependabot only tracks digests it can see, so dropping the `@sha256:` suffix silently
-disables base-image updates: `debian:trixie-slim` carries no comparable version, so with no digest
-Dependabot finds nothing to update and opens no pull requests at all.
-
-**Add an image** — create a top-level folder with a `Dockerfile` and `README.md`, add a matching
-target to `docker-bake.hcl`, and add a job calling `bake.yml` with that target.
-`update-image-readme` picks up the new folder automatically.
-
-**Bump the builder** — update both the SHA and the trailing version comment on all three
-`uses: docker/github-builder/...` lines. Dependabot's `github-actions` ecosystem covers these.
-
-## Known quirks
-
-- The VS Code GitHub Actions extension reports three
-  `Unexpected type 'BasicExpressionToken' ... 'step env'` errors. These come from line 1051 of
-  Docker's `bake.yml` (one per call site), not from this repository. `actionlint` is clean and the
-  real runner accepts the construct.
-- `gh api` rejects `--slurp` together with `--jq`, so `prepare` slurps first and filters with a
-  separate `jq`.
-- **Docker Hub 429s, and which limit they come from.** Check the `docker-ratelimit-source` header:
-  an IP address is the *abuse* limit (per subnet, plan-agnostic); a username (e.g. `ohmyzshbot`) is
-  the *account* request quota, which does scale with Docker Hub plan tier. Both have been observed
-  in production. The account quota is the one a large matrix is most likely to exhaust: `zsh`,
-  `omz-latest`, and `omz-versions` push under the same account, and every version resolves several
-  images (base, SBOM scanner, and for OMZ images the linked Zsh tag) before pushing. Mitigations so
-  far are `max-parallel: 3` on each build matrix and running `omz-versions` strictly after
-  `omz-latest` rather than alongside it — both reduce how fast the budget is spent, but since the
-  quota resets hourly, they cannot guarantee staying under it if a full rebuild's total request
-  count exceeds the quota within that hour. Raising the Docker Hub plan tier for the pushing account
-  removes the account-quota ceiling outright; check `docker-ratelimit-source` on the next failure
-  before assuming which limit is in play.
-- Named context keys must use the familiar image form. `docker.io/ohmyzsh/zsh:5.9.2` as a key does
-  not match `FROM docker.io/ohmyzsh/zsh:5.9.2`; `ohmyzsh/zsh:5.9.2` does. This failure is silent —
-  the build just pulls from the registry instead.
-- `harden-runner` cannot be applied to the build jobs, because a caller cannot inject steps into a
-  reusable workflow. It runs only in `prepare` and `update-image-readme`.
-
-[github-builder]: https://github.com/docker/github-builder
-[abuse-limit]: https://docs.docker.com/docker-hub/usage/#abuse-rate-limit
+Use a separate branch with a manual-only trigger and a repository and branch guard.
+Prefix **every** tag and alias with a run-specific value, reject destinations outside
+that prefix before copying, and omit the README job. Check the remote commit before
+dispatch. The [three-pair experiment](dual-registry/03-replication.md) and
+[full test](dual-registry/04-validation.md) record the exact revisions. Keep measurement
+code on the test branch. A normal PR validates both builds without exercising replication.
