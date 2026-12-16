@@ -13,9 +13,9 @@ on:
 permissions:
   contents: read
 
-# Superseded pull request runs are worth cancelling because a full run is expensive.
+# Manual runs from any ref publish the same tags as main.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
