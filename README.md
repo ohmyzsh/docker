@@ -1,22 +1,21 @@
-# Oh My Zsh docker images
+# Oh My Zsh Docker images
 
 [![Publish workflow](https://github.com/ohmyzsh/docker/actions/workflows/main.yml/badge.svg)](https://github.com/ohmyzsh/docker/actions/workflows/main.yml)
 
-This repository holds the Dockerfile files for the various docker images hosted in the
-[ohmyzsh organization at Docker Hub](https://hub.docker.com/u/ohmyzsh).
+Use the Zsh image to test a specific shell version or the Oh My Zsh image to start a
+configured shell. Both images support Linux on amd64 and arm64.
 
-The code structure is as follows: each top-level folder with a `Dockerfile` file is named after
-the image that will be created (e.g. `zsh` folder for [ohmyzsh/zsh](https://hub.docker.com/r/ohmyzsh/zsh)
-image).
+| Image | Docker Hub | GitHub Container Registry (GHCR) |
+| --- | --- | --- |
+| [Zsh](zsh/README.md) | [ohmyzsh/zsh](https://hub.docker.com/r/ohmyzsh/zsh) | [ghcr.io/ohmyzsh/zsh](https://github.com/ohmyzsh/docker/pkgs/container/zsh) |
+| [Oh My Zsh](ohmyzsh/README.md) | [ohmyzsh/ohmyzsh](https://hub.docker.com/r/ohmyzsh/ohmyzsh) | [ghcr.io/ohmyzsh/ohmyzsh](https://github.com/ohmyzsh/docker/pkgs/container/ohmyzsh) |
 
-Inside this folder there needs to be:
+```sh
+docker run --rm ohmyzsh/zsh:5.9.2 zsh --version
+docker run --rm -it ohmyzsh/ohmyzsh:latest
+```
 
-- `Dockerfile` for building the Docker image. See [`ohmyzsh/ohmyzsh`](ohmyzsh/Dockerfile) for
-  an example of how to set it up, including metadata `LABEL`s.
-
-- `README.md` which provides information regarding the Docker image. If the image has a README.md
-  file, this will be used to automatically update the README in Docker Hub.
-
-Each image also needs a target in [`docker-bake.hcl`](docker-bake.hcl) and a job that builds it in
-[`.github/workflows/main.yml`](.github/workflows/main.yml). See [`docs/ci-workflow.md`](docs/ci-workflow.md)
-for how the build and publish pipeline works.
+Each image directory contains its Dockerfile and the README published to Docker Hub.
+[Docker Bake](docker-bake.hcl) defines the build targets. The [CI guide](docs/ci-workflow.md)
+covers version selection, publication to both registries, signature verification and reruns.
+See the [rollout notes](docs/dual-registry/README.md) for validation results.
