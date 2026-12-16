@@ -4,9 +4,9 @@
 
 ## Before the full run
 
-- [ ] Run `docker buildx bake --print zsh` and `docker buildx bake --print ohmyzsh`.
+- [x] Run `docker buildx bake --print zsh` and `docker buildx bake --print ohmyzsh`.
       Also exercise the linked PR base and a GHCR publishing base.
-- [ ] Run `actionlint` on all changed workflows, including the local reusable workflow.
+- [x] Run `actionlint` on all changed workflows, including the local reusable workflow.
 - [ ] Confirm a PR builds the three representative versions without publishing images or
       descriptions. Check release-only and empty historical matrices for correct skip behavior.
 - [ ] Confirm a copy failure prevents the README update and a normal rerun can finish the copy.
@@ -22,8 +22,9 @@
 - [ ] Derive expected tags from the run's matrices. With 38 versions and no historical OMZ
       releases, expect 76 indexes and 79 tag names across the two repositories per registry.
       Confirm Zsh `latest` and OMZ `master` and `latest` resolve to the stable pair.
+- [ ] Verify anonymous pulls of the production tags on both registries.
 - [ ] Compare each tag with its expected build digest on both registries. Verify both Linux
-      platforms, SBOMs, provenance and signed attestation manifests. Check anonymous access.
+      platforms, SBOMs, provenance and signed attestation manifests.
 - [ ] Confirm Docker Hub descriptions update after successful publication.
 
 ## Documentation and sign-off
