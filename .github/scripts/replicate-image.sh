@@ -22,6 +22,17 @@ tags="$(jq -er --arg image "$IMAGE:" --argjson count "$EXPECTED_TAGS" '
 ' <<< "$METADATA")"
 mapfile -t destinations <<< "$tags"
 
+# A copy-only rerun can reuse a digest superseded by a newer publication.
+if [[ ${GITHUB_RUN_ATTEMPT:?} != 1 ]]; then
+  for tag in "${destinations[@]}"; do
+    current="$(regctl manifest head "ghcr.io/$tag" --require-list)"
+    if [[ $current != "$DIGEST" ]]; then
+      echo "ghcr.io/$tag now points to $current instead of $DIGEST. Retry the latest publishing run." >&2
+      exit 1
+    fi
+  done
+fi
+
 source_ref="$IMAGE@$DIGEST"
 regctl image copy --referrers --digest-tags "$source_ref" "${destinations[0]}"
 
