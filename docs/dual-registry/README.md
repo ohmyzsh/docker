@@ -1,8 +1,8 @@
 # Publishing to GHCR and Docker Hub
 
-**Status — planned.** Start with [Phase 1](01-proof-of-concept.md). No experiments or CI changes
-have been made as part of this plan. Mark each task complete as you go and record run links and
-measurements alongside the relevant phase.
+**[Phase 1](01-proof-of-concept.md) complete.** Recursive `regctl` copies preserved the signed
+attestations and used zero measured hourly units. Prepare phases 2 and 3 together. Production
+still publishes directly to Docker Hub.
 
 | Phase | Deliverable |
 | --- | --- |
@@ -36,6 +36,6 @@ and 3 together.
 
 Read [AGENTS.md](../../AGENTS.md) and [the CI guide](../ci-workflow.md) before touching CI.
 Check [the workflow](../../.github/workflows/main.yml) for the actual builder pin and matrices.
-At planning time the workflow pins v1.19.0 and the guide still names v1.16.0.
+The phase 1 experiment uses the v1.21.0 pin from main at `dfb8825`.
 The [Bake definition](../../docker-bake.hcl) already accepts a configurable Zsh base.
 No Dockerfile or Bake changes are expected.

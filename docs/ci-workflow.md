@@ -9,7 +9,7 @@ Image builds are delegated to [`docker/github-builder`][github-builder], a Docke
 reusable workflow. This repository owns *when* and *what* to build; the reusable workflow owns
 *how*. Build definitions live in [`docker-bake.hcl`](../docker-bake.hcl).
 
-The workflow is pinned to `bake.yml@a492c6d04fd3315f67230809b44d60cc0acd50b3` (v1.16.0).
+The workflow is pinned to `bake.yml@484676bccc2a2e573625b1b506d935e1224ee334` (v1.21.0).
 
 ## Triggers and scope
 
