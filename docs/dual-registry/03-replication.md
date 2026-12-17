@@ -32,7 +32,7 @@ Zsh on GHCR ──┬──> Zsh on Docker Hub
 
 **Exit criterion** — A representative run shows copies starting immediately after their own
 builds, independent of other versions. Both registries have identical digests and signatures
-verify. No custom waiting, retries, quota checks or separate publication run are introduced.
+verify. Registry copies use no custom waiting, retries, quota checks or separate publication run.
 
 ## Local evidence on 2026-12-16
 

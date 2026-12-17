@@ -76,7 +76,8 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/regclient/regclient/releases/download/v0.12.0/regctl-linux-amd64 -o regctl
+          curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 --retry-max-time 150 \
+            https://github.com/regclient/regclient/releases/download/v0.12.0/regctl-linux-amd64 -o regctl
           echo '5d29de7d03b04b50e03d7504bf57430d0d0cb434ffa126989b09960f1b0180e4  regctl' | sha256sum -c
           chmod +x regctl
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
