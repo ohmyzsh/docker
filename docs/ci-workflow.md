@@ -194,7 +194,9 @@ Use anonymous reads for bulk verification to keep audit traffic off the publishi
    `gh run rerun RUN_ID --failed -R ohmyzsh/docker`. A fresh manual dispatch starts the
    full production matrix.
 4. Verify the affected indexes, aliases and Docker Hub descriptions after the run finishes.
-   Do not add polling, automatic retries or quota probes to production.
+   Only the regctl download retries transient failures, up to twice with a 60-second
+   limit per attempt. A failed checksum stops the job before login. Keep automatic
+   retries, polling and quota probes out of registry publication.
 
 ## Local checks and maintenance
 
