@@ -70,12 +70,12 @@ build can start as soon as Zsh finishes, even if its Docker Hub copy is still ru
 - `validate` uses the same pair workflow with pushes disabled. Both copy jobs skip. Bake
   links the OMZ base to the local Zsh target using `LINK_ZSH=true` and `ohmyzsh/zsh:<version>`.
   A `docker.io/` prefix breaks named context matching and silently causes a registry pull.
-- `publish` and `validate` each allow three pairs at once. A failed version leaves the
-  other entries running. Each PR has its own concurrency group and a newer commit cancels
-  the previous run. All publication events share one group across refs so their writes
-  cannot interleave. A newer pending run can replace an older pending run. Check the
+- All matrices use available runner capacity. PRs still select only three pairs.
+  Failures leave other versions running. Each PR has its own concurrency group.
+  A newer commit cancels the previous PR run. All publication events share one group across refs
+  so their writes cannot interleave. A newer pending run can replace an older pending run. Check the
   Actions history if several release events arrive together.
-- `omz-versions` runs at most three historical tags at once after successful publication
+- `omz-versions` builds historical tags after successful publication
   of all pairs. Release events skip the pairs. Historical builds skip Zsh and use
   `ghcr.io/ohmyzsh/zsh:5.9.2`, the selected stable Zsh release.
 - `update-image-readme` runs after the required publication matrices succeed. Empty matrices

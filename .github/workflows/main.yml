@@ -140,7 +140,6 @@ jobs:
       id-token: write
     strategy: &versions
       fail-fast: false
-      max-parallel: 3
       matrix:
         zsh-version: ${{ fromJSON(needs.prepare.outputs.zsh_versions) }}
     uses: ./.github/workflows/build-image.yml
@@ -178,7 +177,6 @@ jobs:
     secrets: *dockerhub
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         omz-version: ${{ fromJSON(needs.prepare.outputs.omz_versions) }}
     uses: ./.github/workflows/build-image.yml

@@ -89,8 +89,8 @@ Breaking any of these breaks CI in ways local linting will not catch.
   documentation-only merges. APT updates between snapshots wait for another build.
   The inline version list and stable selection live in `prepare`. Keep 4.3.11 in the
   PR matrix for patch and static PCRE coverage.
-- Preserve `max-parallel: 3`, `fail-fast: false`, and the ordering of historical OMZ
-  builds after the pairs. Serialize publishing runs across refs and keep PR cancellation
+- Let all matrices use available runner capacity. Keep `fail-fast: false` and run historical
+  OMZ builds after the pairs. Serialize publishing runs across refs and keep PR cancellation
   per ref. Retain the GHCR digest checks before copying on reruns. Keep quota measurement
   on isolated test branches. Without historical tags a full run produces 76 indexes and
   79 tag names per registry.

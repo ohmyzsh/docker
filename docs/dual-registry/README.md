@@ -1,7 +1,8 @@
 # Publishing to GHCR and Docker Hub
 
-**The [isolated 38-version run](04-validation.md#fresh-isolated-full-matrix-on-2026-12-16)
-passed after failed-job reruns.** All 79 temporary names matched the 76 builder digests
+**The [uncapped 38-version run](04-validation.md#uncapped-publication-on-2026-12-17)
+passed on the first attempt.** Publication took 19m 05s.
+All 79 temporary names matched the 76 builder digests
 on both registries. All 304 signature and attestation checks passed. The Docker Hub
 account showed no measured quota debit. [Recovery and cross-ref serialization](04-validation.md#recovery-and-concurrency-on-2026-12-16)
 also passed. Production still publishes directly to Docker Hub.
