@@ -39,7 +39,7 @@ bash -n .github/scripts/replicate-image.sh
 
 PRs validate three pairs with linked bases. **Manual dispatch writes production tags.**
 Use [isolated tags](docs/ci-workflow.md#test-publication-without-changing-production-tags)
-to test publication. The [rollout notes](docs/dual-registry/README.md) track live validation.
+to test publication.
 
 ## Invariants
 
@@ -90,10 +90,10 @@ Breaking any of these breaks CI in ways local linting will not catch.
   The inline version list and stable selection live in `prepare`. Keep 4.3.11 in the
   PR matrix for patch and static PCRE coverage.
 - Let all matrices use available runner capacity. Keep `fail-fast: false` and run historical
-  OMZ builds after the pairs. Serialize publishing runs across refs and keep PR cancellation
-  per ref. Retain the GHCR digest checks before copying on reruns. Keep quota measurement
-  on isolated test branches. Without historical tags a full run produces 76 indexes and
-  79 tag names per registry.
+  OMZ builds after the pairs. Queue publications across refs with `queue: max`. Keep PRs on
+  `queue: single` with cancellation per ref. Retain the GHCR digest checks on reruns.
+  Keep quota measurement on isolated test branches. Without historical tags a full run
+  produces 76 indexes and 79 tag names per registry.
 - New OMZ tags use `<omz-version>-zsh<zsh-version>`. Older Docker Hub tags with Zsh
   first are frozen. Avoid reintroducing that ordering.
 

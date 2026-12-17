@@ -1,0 +1,5 @@
+# Remove this exception once actionlint recognizes GitHub’s concurrency queue option.
+paths:
+  .github/workflows/main.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'

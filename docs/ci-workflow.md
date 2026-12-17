@@ -5,7 +5,7 @@
 [pinned builder](https://github.com/docker/github-builder/blob/484676bccc2a2e573625b1b506d935e1224ee334/.github/workflows/bake.yml)
 (v1.21.0) builds and signs each image on GitHub Container Registry (GHCR). A separate job
 copies the finished index to Docker Hub. Both registries serve public Linux amd64 and arm64
-images. See the [validation record](dual-registry/README.md) for rollout status.
+images.
 
 **Manual dispatch publishes production tags**, even when a maintainer selects a different
 branch. Use a pull request for build validation. For an isolated publication test, follow the
@@ -72,9 +72,10 @@ build can start as soon as Zsh finishes, even if its Docker Hub copy is still ru
   A `docker.io/` prefix breaks named context matching and silently causes a registry pull.
 - All matrices use available runner capacity. PRs still select only three pairs.
   Failures leave other versions running. Each PR has its own concurrency group.
-  A newer commit cancels the previous PR run. All publication events share one group across refs
-  so their writes cannot interleave. A newer pending run can replace an older pending run. Check the
-  Actions history if several release events arrive together.
+  A newer commit cancels the previous PR run. Publication events share a single group
+  across refs so their writes cannot interleave. [GitHub’s `queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  keeps up to 100 publications pending so a release can wait behind a full rebuild.
+  GitHub cancels additional runs when the queue is full.
 - `omz-versions` builds historical tags after successful publication
   of all pairs. Release events skip the pairs. Historical builds skip Zsh and use
   `ghcr.io/ohmyzsh/zsh:5.9.2`, the selected stable Zsh release.
@@ -172,7 +173,6 @@ Compare the printed hash to the builder's index digest. To inspect the statement
 each attestation manifest with `regctl manifest get "$repo@$digest" --format raw-body`.
 Fetch each layer with `regctl blob get "$repo" "$layer_digest"`. Check that the SPDX
 and SLSA statements name the platform digest in `vnd.docker.reference.digest`.
-The [isolated validation](dual-registry/03-replication.md) exercised these checks.
 Use anonymous reads for bulk verification to keep audit traffic off the publishing account.
 
 ## Recover a failed run
@@ -181,7 +181,7 @@ Use anonymous reads for bulk verification to keep audit traffic off the publishi
    dependencies signatures** can occur before any registry login. Check [GitHub
    Status](https://www.githubstatus.com/) and [Docker Status](https://www.dockerstatus.com/).
    A failure here can affect public BuildKit resolution even when the copy account has
-   quota remaining. See the [full-matrix attempt](dual-registry/04-validation.md).
+   quota remaining.
 2. For a failed copy, check the GHCR digest and tag list against the builder outputs.
    For a Docker Hub 429, inspect `docker-ratelimit-source`, the limit window and remaining
    units. The bot's observed hourly allowance is distinct from IP-based throttling.
@@ -224,6 +224,5 @@ ZSH_VERSION=5.9.2 docker buildx bake zsh
 Use a separate branch with a manual-only trigger and a repository and branch guard.
 Prefix **every** tag and alias with a run-specific value, reject destinations outside
 that prefix before copying, and omit the README job. Check the remote commit before
-dispatch. The [three-pair experiment](dual-registry/03-replication.md) and
-[full test](dual-registry/04-validation.md) record the exact revisions. Keep measurement
-code on the test branch. A normal PR validates both builds without exercising replication.
+dispatch. Keep measurement code on the test branch. A normal PR validates both builds
+without exercising replication.
