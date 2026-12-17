@@ -139,6 +139,39 @@ two platforms and two registries, Cosign verified the attestation against the pi
 builder and GitHub OIDC issuer. All 304 checks found both SPDX and SLSA statements
 naming the matching platform digest.
 
+## Uncapped publication on 2026-12-17
+
+[Run 50006117423](https://github.com/ohmyzsh/docker/actions/runs/50006117423) used
+[0a84993](https://github.com/ohmyzsh/docker/commit/0a849931122df0ce21393b520e52bc5f6ad25df7)
+on `cs-dual-registry-test`. It published the same 38 pairs under `test-50006117423-`
+without a matrix cap. Anonymous verification still ran three pairs at a time.
+The [per-image record](50006117423.csv) includes timings, job IDs and builder digests.
+
+| First attempt | Three pairs at a time | Uncapped |
+| --- | ---: | ---: |
+| Publication duration | 81m 13s | 19m 05s |
+| Peak distinct versions with running jobs | 3 | 20 |
+| Peak concurrent copy jobs | 3 | 14 |
+| Median build-to-copy delay | 3 s | 9.5 s |
+| Longest build-to-copy delay | 23 s | 28 s |
+| Successful copies | 74/76 | 76/76 |
+
+Duration spans the first publishing job start through the last publishing job finish,
+excluding preparation of the matrix, verification and reruns. Peaks use overlapping
+job intervals from GitHub Actions. Publication ran from 08:02:34 to 08:21:39 UTC.
+The last copy command finished at 08:21:36 UTC. Runner availability and cache state
+can vary. This run also included bounded curl retries for tool downloads and handled
+missing HTTP status fields in the test counter.
+
+The 76 copies logged 4,554 Docker Hub requests including nine for aliases. The 152
+probes added 456 requests. All 684 hourly account readings from 08:11:18 to 08:21:36
+UTC showed 200 of 200 remaining. No copy logged HTTP 429 or a missing response status.
+
+Anonymous verification logged 3,733 Docker Hub requests. All 79 names matched the
+76 builder digests on both registries. All 304 signature checks passed, and both
+SPDX and SLSA statements named the expected platform in every case. The workflow
+finished at 08:30:59 UTC on its first attempt. No historical tags were selected.
+
 ## Publication checklist
 
 - [x] Run one trusted `workflow_dispatch` at the intended revision. Record the run link, commit,
@@ -165,8 +198,8 @@ naming the matching platform digest.
 
 | Evidence | Result |
 | --- | --- |
-| Full run and revision | [49915306687](https://github.com/ohmyzsh/docker/actions/runs/49915306687) at `7dc0171`, isolated tags only |
-| Quota debit, request count and window | 0 observed debit, 4,635 requests in successful jobs plus 459 probe requests, 200 units per hour |
-| Build-to-copy timing | First attempt delays of 2–23 s, median 3 s. Two OMZ copies recovered on rerun |
+| Full run and revision | [50006117423](https://github.com/ohmyzsh/docker/actions/runs/50006117423) at `0a84993`, isolated tags only |
+| Quota debit, request count and window | 0 observed debit, 4,554 copy requests plus 456 probe requests, 200 units per hour |
+| Build-to-copy timing | 3–28 s, median 9.5 s. All 76 copies passed on the first attempt |
 | Tag, digest and platform coverage | 79 names, 76 distinct indexes, Linux amd64 and arm64 on both registries |
 | Signature, SBOM and provenance verification | 304 signatures, 304 SPDX statements and 304 SLSA statements passed |
