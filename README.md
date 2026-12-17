@@ -18,4 +18,3 @@ docker run --rm -it ohmyzsh/ohmyzsh:latest
 Each image directory contains its Dockerfile and the README published to Docker Hub.
 [Docker Bake](docker-bake.hcl) defines the build targets. The [CI guide](docs/ci-workflow.md)
 covers version selection, publication to both registries, signature verification and reruns.
-See the [rollout notes](docs/dual-registry/README.md) for validation results.
