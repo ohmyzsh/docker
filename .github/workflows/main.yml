@@ -140,7 +140,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    strategy: &versions
+    strategy:
       fail-fast: false
       matrix:
         zsh-version: ${{ fromJSON(needs.prepare.outputs.zsh_versions) }}
@@ -159,22 +159,45 @@ jobs:
       contents: read
       id-token: write
       packages: write
-    strategy: *versions
+    strategy:
+      fail-fast: false
+      matrix:
+        zsh-version: ${{ fromJSON(needs.prepare.outputs.zsh_versions) }}
+        exclude:
+          - zsh-version: ${{ needs.prepare.outputs.latest_zsh }}
     uses: ./.github/workflows/build-image.yml
     with: *pair
     secrets: &dockerhub
       DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
+  # GitHub Packages suggests the most recently published version in its pull command.
+  publish-stable:
+    needs: [prepare, publish]
+    if: >-
+      !cancelled() &&
+      github.event_name != 'pull_request' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'failure')
+    permissions: *publish-permissions
+    secrets: *dockerhub
+    uses: ./.github/workflows/build-image.yml
+    with:
+      zsh-version: ${{ needs.prepare.outputs.latest_zsh }}
+      omz-version: ${{ needs.prepare.outputs.latest_omz }}
+      stable: true
+      zsh-image: ${{ needs.prepare.outputs.zsh_image }}
+      omz-image: ${{ needs.prepare.outputs.omz_image }}
+
   # Release events skip the pairs. Manual runs finish them before publishing historical tags.
   omz-versions:
-    needs: [prepare, publish]
+    needs: [prepare, publish, publish-stable]
     if: >-
       !cancelled() &&
       needs.prepare.result == 'success' &&
       github.event_name != 'pull_request' &&
       needs.prepare.outputs.omz_versions != '[]' &&
-      (needs.publish.result == 'success' || github.event_name == 'repository_dispatch')
+      (github.event_name == 'repository_dispatch' ||
+       (needs.publish.result == 'success' && needs.publish-stable.result == 'success'))
     permissions: *publish-permissions
     secrets: *dockerhub
     strategy:
@@ -194,6 +217,7 @@ jobs:
     needs:
       - prepare
       - publish
+      - publish-stable
       - omz-versions
     runs-on: ubuntu-latest
     # Only an empty matrix can legitimately skip publication.
@@ -201,7 +225,8 @@ jobs:
       !cancelled() &&
       github.event_name != 'pull_request' &&
       needs.prepare.result == 'success' &&
-      (needs.publish.result == 'success' || needs.prepare.outputs.zsh_versions == '[]') &&
+      (needs.prepare.outputs.zsh_versions == '[]' ||
+       (needs.publish.result == 'success' && needs.publish-stable.result == 'success')) &&
       (needs.omz-versions.result == 'success' || needs.prepare.outputs.omz_versions == '[]')
     steps:
       # Keep network access auditable for the Docker Hub API call made by the script.

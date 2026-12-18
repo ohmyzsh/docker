@@ -56,7 +56,7 @@ workflow checks tag uniqueness only within each copy job.
 
 ## Job dependencies
 
-For each version in `publish`, the builder and copy jobs run in this order.
+For each version in `publish` and `publish-stable`, the builder and copy jobs run in this order.
 
 ```text
 zsh (GHCR) ──┬──> copy-zsh (Docker Hub)
@@ -76,6 +76,11 @@ build can start as soon as Zsh finishes, even if its Docker Hub copy is still ru
   across refs so their writes cannot interleave. [GitHub’s `queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
   keeps up to 100 publications pending so a release can wait behind a full rebuild.
   GitHub cancels additional runs when the queue is full.
+- `publish` runs the 37 non-stable pairs in parallel. Then `publish-stable` builds the
+  stable pair, even if another pair failed. This adds one pair to the critical path
+  so GitHub Packages can suggest the stable images in its pull commands after a full
+  rebuild. Both jobs must succeed before historical builds or README updates can run
+  on a full rebuild.
 - `omz-versions` builds historical tags after successful publication
   of all pairs. Release events skip the pairs. Historical builds skip Zsh and use
   `ghcr.io/ohmyzsh/zsh:5.9.2`, the selected stable Zsh release.
@@ -105,6 +110,9 @@ signing and publication.
 
 With no historical releases, expect 76 indexes and 79 tag names per registry. On OMZ,
 `master` uses stable Zsh. Use `master-zshmaster` for both development branches.
+GitHub Packages currently suggests the most recently published tagged version.
+A later historical OMZ publication or a partial rerun can change that suggestion.
+The explicit `latest` tags still select the stable pair.
 Legacy Docker Hub tags in `<zsh>-<omz>` order are frozen.
 
 Only `meta-images` and `meta-tags` control tags. The builder clears Bake tags and we
