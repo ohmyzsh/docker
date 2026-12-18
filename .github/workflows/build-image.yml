@@ -113,7 +113,8 @@ jobs:
       meta-images: ${{ inputs.omz-image }}
       meta-flavor: latest=false
       meta-tags: |
-        type=raw,value=${{ inputs.omz-version }}-zsh${{ inputs.zsh-version }}
+        type=raw,value=zsh-${{ inputs.zsh-version }},enable=${{ !inputs.historical }}
+        type=raw,value=${{ inputs.omz-version }}-zsh-${{ inputs.zsh-version }},enable=${{ inputs.historical }}
         type=raw,value=${{ inputs.omz-version }},enable=${{ inputs.historical || inputs.stable }}
         type=raw,value=latest,enable=${{ inputs.stable }}
     secrets: *ghcr

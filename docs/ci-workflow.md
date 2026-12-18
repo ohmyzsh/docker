@@ -50,7 +50,7 @@ Its dispatch token needs `contents: write` on `ohmyzsh/docker`.
 
 Omitting the tag requests all upstream tags except `master`. The current upstream tag list
 is empty, so this normally skips `omz-versions`. A supplied tag selects that release directly.
-Before enabling upstream releases, reserve `latest`, `master` and the combined tag names.
+Before enabling upstream releases, reserve `latest`, `master`, `zsh-*` and all combined tag names.
 Check that different release names cannot normalize to the same Docker tag. The current
 workflow checks tag uniqueness only within each copy job.
 
@@ -105,14 +105,15 @@ signing and publication.
 | Docker Hub | GHCR | Tag per build | Additional tags |
 | --- | --- | --- | --- |
 | `ohmyzsh/zsh` | `ghcr.io/ohmyzsh/zsh` | `<zsh-version>` | `latest` for stable Zsh |
-| `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `master-zsh<zsh-version>` | `master` and `latest` for stable Zsh |
-| `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `<release>-zsh<stable-version>` | `<release>` for historical builds |
+| `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `zsh-<version>` | `master` and `latest` for stable Zsh |
+| `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `<release>-zsh-<stable-version>` | `<release>` |
 
 With no historical releases, expect 76 indexes and 79 tag names per registry. On OMZ,
-`master` uses stable Zsh. Use `master-zshmaster` for both development branches.
+`master` uses stable Zsh. Use `zsh-master` for both development branches.
 GitHub Packages currently suggests the most recently published tagged version.
 A later historical OMZ publication or a partial rerun can change that suggestion.
 The explicit `latest` tags still select the stable pair.
+Former `<omz-version>-zsh<version>` tags no longer receive updates.
 Legacy Docker Hub tags in `<zsh>-<omz>` order are frozen.
 
 Only `meta-images` and `meta-tags` control tags. The builder clears Bake tags and we
@@ -147,7 +148,7 @@ steps into Docker's builder.
 
 Use Bash, jq, regctl v0.12.0 and Cosign v3.1.6. This example compares index bytes and
 checks the builder identity for the two attestation manifests on each registry.
-Change `image` to `ohmyzsh/ohmyzsh:master-zsh5.9.2` to check the paired OMZ image.
+Change `image` to `ohmyzsh/ohmyzsh:zsh-5.9.2` to check the paired OMZ image.
 Use the builder SHA from the run that produced the image.
 
 ```bash

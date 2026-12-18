@@ -94,8 +94,8 @@ Breaking any of these breaks CI in ways local linting will not catch.
   `queue: single` with cancellation per ref. Retain the GHCR digest checks on reruns.
   Keep quota measurement on isolated test branches. Without historical tags a full run
   produces 76 indexes and 79 tag names per registry.
-- New OMZ tags use `<omz-version>-zsh<zsh-version>`. Older Docker Hub tags with Zsh
-  first are frozen. Avoid reintroducing that ordering.
+- Rolling OMZ builds use `zsh-<version>` and releases use `<release>-zsh-<version>`.
+  Keep older `<omz-version>-zsh<version>` and `<zsh>-<omz>` tags frozen.
 
 ## Known quirks
 
