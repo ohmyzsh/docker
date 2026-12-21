@@ -1,4 +1,4 @@
-ARG ZSH_VERSION=5.9.2
+ARG ZSH_VERSION=5.9.3
 
 # Digest-pinned so Dependabot opens a rebuild pull request when Debian republishes the base image.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS builder

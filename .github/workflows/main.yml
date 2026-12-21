@@ -25,7 +25,7 @@ jobs:
   # would otherwise live in a workflow-level `env:` block is published as a job output here.
   prepare:
     name: Prepare build matrices
-    # Forks cannot publish and would burn their Actions minutes rebuilding 38 Zsh versions.
+    # Forks cannot publish and would burn their Actions minutes rebuilding all Zsh versions.
     # Skipping this job skips every downstream job; comment it out to test in a fork.
     if: ${{ github.repository == 'ohmyzsh/docker' }}
     runs-on: ubuntu-latest
@@ -47,7 +47,6 @@ jobs:
         id: set
         env:
           EVENT_NAME: ${{ github.event_name }}
-          LATEST_ZSH: "5.9.2"
           LATEST_OMZ: master
           ZSH_IMAGE: ghcr.io/ohmyzsh/zsh
           OMZ_IMAGE: ghcr.io/ohmyzsh/ohmyzsh
@@ -56,12 +55,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Zsh compatibility surface, newest first. Adding an entry here is all that is needed
-          # to start publishing a new version.
+          # Keep master first and the selected stable Zsh release immediately after it.
           all_zsh="$(jq -c . <<'EOF'
           [
             "master",
-            "5.9.2", "5.9.1", "5.9",
+            "5.9.3", "5.9.2", "5.9.1", "5.9",
             "5.8.1", "5.8",
             "5.7.1", "5.7",
             "5.6.2", "5.6.1", "5.6",
@@ -77,9 +75,10 @@ jobs:
           ]
           EOF
           )"
+          latest_zsh="$(jq -er '.[1]' <<< "$all_zsh")"
 
           # 4.3.11 keeps the patch and static PCRE backport paths covered on pull requests.
-          pr_zsh="$(jq -cn --arg latest "$LATEST_ZSH" '["master", $latest, "4.3.11"]')"
+          pr_zsh="$(jq -cn --arg latest "$latest_zsh" '["master", $latest, "4.3.11"]')"
 
           # The full upstream tag list, so newly published OMZ versions are picked up automatically;
           # pagination prevents older versions from disappearing. `gh api` rejects --slurp together
@@ -127,7 +126,7 @@ jobs:
           {
             echo "zsh_versions=$zsh_versions"
             echo "omz_versions=$omz_versions"
-            echo "latest_zsh=$LATEST_ZSH"
+            echo "latest_zsh=$latest_zsh"
             echo "latest_omz=$LATEST_OMZ"
             echo "zsh_image=$ZSH_IMAGE"
             echo "omz_image=$OMZ_IMAGE"
