@@ -15,9 +15,9 @@ branch. Use a pull request for build validation. For an isolated publication tes
 
 | Event | Zsh and Oh My Zsh (OMZ) pairs | Additional OMZ builds | Publication |
 | --- | --- | --- | --- |
-| Pull request | `master`, `5.9.2`, `4.3.11` | None | None |
-| Push to `main` | All 38 | None | Both registries |
-| Manual dispatch | All 38 | All upstream tags except `master` | Both registries |
+| Pull request | `master`, stable, `4.3.11` | None | None |
+| Push to `main` | All supported versions | None | Both registries |
+| Manual dispatch | All supported versions | All upstream tags except `master` | Both registries |
 | `repository_dispatch` with `omz-release` | None | Released tag on stable Zsh | Both registries |
 
 `prepare` runs only in `ohmyzsh/docker`. A PR from a fork runs in the upstream repository.
@@ -76,14 +76,14 @@ build can start as soon as Zsh finishes, even if its Docker Hub copy is still ru
   across refs so their writes cannot interleave. [GitHub’s `queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
   keeps up to 100 publications pending so a release can wait behind a full rebuild.
   GitHub cancels additional runs when the queue is full.
-- `publish` runs the 37 non-stable pairs in parallel. Then `publish-stable` builds the
+- `publish` runs the non-stable pairs in parallel. Then `publish-stable` builds the
   stable pair, even if another pair failed. This adds one pair to the critical path
   so GitHub Packages can suggest the stable images in its pull commands after a full
   rebuild. Both jobs must succeed before historical builds or README updates can run
   on a full rebuild.
 - `omz-versions` builds historical tags after successful publication
   of all pairs. Release events skip the pairs. Historical builds skip Zsh and use
-  `ghcr.io/ohmyzsh/zsh:5.9.2`, the selected stable Zsh release.
+  the versioned GHCR tag for the selected stable Zsh release.
 - `update-image-readme` runs after the required publication matrices succeed. Empty matrices
   can skip. PRs and failed copies block this job. It discovers `*/Dockerfile` and uploads
   each sibling README to Docker Hub with [this script](../.github/scripts/update-image-readme.js).
@@ -108,8 +108,9 @@ signing and publication.
 | `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `zsh-<version>` | `master` and `latest` for stable Zsh |
 | `ohmyzsh/ohmyzsh` | `ghcr.io/ohmyzsh/ohmyzsh` | `<release>-zsh-<stable-version>` | `<release>` |
 
-With no historical releases, expect 76 indexes and 79 tag names per registry. On OMZ,
-`master` uses stable Zsh. Use `zsh-master` for both development branches.
+With no historical releases, each registry gets two indexes and two versioned tags
+per Zsh version, plus three stable aliases. On OMZ, `master` uses stable Zsh.
+Use `zsh-master` for both development branches.
 GitHub Packages currently suggests the most recently published tagged version.
 A later historical OMZ publication or a partial rerun can change that suggestion.
 The explicit `latest` tags still select the stable pair.
@@ -148,12 +149,12 @@ steps into Docker's builder.
 
 Use Bash, jq, regctl v0.12.0 and Cosign v3.1.6. This example compares index bytes and
 checks the builder identity for the two attestation manifests on each registry.
-Change `image` to `ohmyzsh/ohmyzsh:zsh-5.9.2` to check the paired OMZ image.
+Change `image` to `ohmyzsh/ohmyzsh:zsh-5.8` to check the paired OMZ image.
 Use the builder SHA from the run that produced the image.
 
 ```bash
 set -euo pipefail
-image=ohmyzsh/zsh:5.9.2
+image=ohmyzsh/zsh:5.8
 builder=https://github.com/docker/github-builder/.github/workflows/bake.yml@484676bccc2a2e573625b1b506d935e1224ee334
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -214,19 +215,49 @@ actionlint .github/workflows/*.yml
 bash -n .github/scripts/replicate-image.sh
 docker buildx bake --print zsh
 docker buildx bake --print ohmyzsh
-LINK_ZSH=true ZSH_VERSION=5.9.2 ZSH_BASE_IMAGE=ohmyzsh/zsh:5.9.2 \
-  docker buildx bake --print ohmyzsh
-ZSH_VERSION=5.9.2 docker buildx bake zsh
 ```
 
-- **New Zsh release** — Add it to `all_zsh` in `prepare`. Update `LATEST_ZSH` for a new
-  stable version and refresh the examples. The next push to `main` publishes it.
 - **New Debian base** — Update both pinned `FROM` lines together. Dependabot needs a
   digest to detect changes to the rolling `trixie-slim` tag.
 - **New image** — Add its Dockerfile, README, Bake target, build and copy jobs. Update
   the replication allowlist and grant Actions access to the public GHCR package.
 - **Builder upgrade** — Update both SHA pins and version comments in `build-image.yml`.
   Update the verification identity and confirm the new builder's outputs and signatures.
+
+### Add a Zsh release
+
+1. Check the [upstream release announcement](https://www.zsh.org/mla/announce/) and
+   confirm that the tag is available in the GitHub mirror used by the Dockerfile.
+   Set `version` to the announced version before running the commands.
+
+   ```sh
+   git ls-remote --exit-code --tags https://github.com/zsh-users/zsh.git "refs/tags/zsh-$version"
+   ```
+
+2. Add the new stable version immediately after `master` in `all_zsh` in
+   [main.yml](../.github/workflows/main.yml). That position selects the stable PR
+   pair, the `latest` aliases, the OMZ `master` alias and the base for future OMZ
+   release builds. Keep older versions in the matrix.
+3. Set the standalone `ZSH_VERSION` default in [zsh/Dockerfile](../zsh/Dockerfile)
+   and refresh the versioned examples in [zsh/README.md](../zsh/README.md) and
+   [ohmyzsh/README.md](../ohmyzsh/README.md). Keep the legacy OMZ tag migration example.
+4. Run the local checks above. Resolve the linked pair and confirm that the
+   OMZ base maps to `target:zsh` and that the Zsh target receives the new version.
+   Build the linked pair locally with `--load` for one platform, then use a PR to
+   validate both images on Linux amd64 and arm64.
+
+   ```sh
+   LINK_ZSH=true ZSH_VERSION="$version" ZSH_BASE_IMAGE="ohmyzsh/zsh:$version" \
+     docker buildx bake --print ohmyzsh
+   platform="linux/$(docker version --format '{{.Server.Arch}}')"
+   LINK_ZSH=true ZSH_VERSION="$version" ZSH_BASE_IMAGE="ohmyzsh/zsh:$version" PLATFORMS="$platform" \
+     docker buildx bake --load --set "ohmyzsh.tags=omz-release-check:$version" ohmyzsh
+   docker run --rm "omz-release-check:$version" zsh --version
+   ```
+
+5. After the PR merges, check the publish workflow and verify that the versioned
+   tags and stable aliases resolve to the matching indexes in both registries.
+   [Verify a published image](#verify-a-published-image) covers digest and signature checks.
 
 ### Test publication without changing production tags
 

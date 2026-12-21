@@ -10,7 +10,7 @@ This repository builds two public Linux amd64 and arm64 images on
 and the CI that publishes them.
 
 - **`ohmyzsh/zsh`** — Zsh compiled from source out of `zsh-users/zsh`, on `debian:trixie-slim`.
-  Covers 38 versions from `master` down to 4.3.10.
+  Covers versions from `master` down to 4.3.10.
 - **`ohmyzsh/ohmyzsh`** — Oh My Zsh installed on the corresponding Zsh image.
 
 ## Layout
@@ -31,7 +31,7 @@ and the CI that publishes them.
 
 ```sh
 docker buildx bake --print zsh                  # resolve a target
-ZSH_VERSION=5.9.2 docker buildx bake zsh        # build one version
+ZSH_VERSION=5.8 docker buildx bake zsh          # build one version
 docker buildx bake --print ohmyzsh
 actionlint .github/workflows/*.yml
 bash -n .github/scripts/replicate-image.sh
@@ -40,6 +40,13 @@ bash -n .github/scripts/replicate-image.sh
 PRs validate three pairs with linked bases. **Manual dispatch writes production tags.**
 Use [isolated tags](docs/ci-workflow.md#test-publication-without-changing-production-tags)
 to test publication.
+
+## New Zsh releases
+
+Follow the [Zsh release checklist](docs/ci-workflow.md#add-a-zsh-release). Confirm the
+upstream announcement and the matching GitHub mirror tag. The first release after
+`master` in `all_zsh` selects stable for CI. Update the standalone Dockerfile default
+and the versioned examples in both image READMEs.
 
 ## Invariants
 
@@ -85,15 +92,13 @@ Breaking any of these breaks CI in ways local linting will not catch.
 - Paired OMZ publication consumes the Zsh index by GHCR digest. Release-only builds
   reuse the stable GHCR version tag. PRs reuse the linked target through the shared
   `zsh-<version>` cache scope. Historical builds use `omz-<version>`.
-- Rebuilds are event-driven. Every push to `main` rebuilds all 38 pairs, including
+- Rebuilds are event-driven. Every push to `main` rebuilds all pairs, including
   documentation-only merges. APT updates between snapshots wait for another build.
-  The inline version list and stable selection live in `prepare`. Keep 4.3.11 in the
-  PR matrix for patch and static PCRE coverage.
+  Keep 4.3.11 in the PR matrix for patch and static PCRE coverage.
 - Let all matrices use available runner capacity. Keep `fail-fast: false` and run historical
   OMZ builds after the pairs. Queue publications across refs with `queue: max`. Keep PRs on
   `queue: single` with cancellation per ref. Retain the GHCR digest checks on reruns.
-  Keep quota measurement on isolated test branches. Without historical tags a full run
-  produces 76 indexes and 79 tag names per registry.
+  Keep quota measurement on isolated test branches.
 - Rolling OMZ builds use `zsh-<version>` and releases use `<release>-zsh-<version>`.
   Keep older `<omz-version>-zsh<version>` and `<zsh>-<omz>` tags frozen.
 
